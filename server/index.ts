@@ -20,7 +20,23 @@ import { tracksRouter } from './routes/tracks.js';
 const app = express();
 const PORT = 3001;
 
-app.use(cors());
+const desktop = process.env.ELECTRON_APP === 'true' && process.env.NODE_ENV === 'production';
+const host = '127.0.0.1';
+if (desktop) {
+  app.use((req, res, next) => {
+    const authority = `${host}:${PORT}`;
+    const origin = req.get('origin');
+    const site = req.get('sec-fetch-site');
+    if (req.get('host') !== authority || (origin && origin !== `http://${authority}`) ||
+        (site && site !== 'same-origin' && site !== 'none')) {
+      res.sendStatus(403);
+      return;
+    }
+    next();
+  });
+} else {
+  app.use(cors());
+}
 app.use(express.json());
 
 app.use('/api/characters', charactersRouter);
@@ -68,8 +84,8 @@ if (distPath) {
 
 async function start() {
   await ensureDataDirs();
-  app.listen(PORT, () => {
-    console.log(`Stichomythia server running on http://localhost:${PORT}`);
+  app.listen({ port: PORT, host: desktop ? host : undefined }, () => {
+    console.log(`Stichomythia server running on http://${desktop ? host : 'localhost'}:${PORT}`);
   });
 }
 

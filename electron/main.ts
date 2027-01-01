@@ -50,9 +50,11 @@ function startServer(): Promise<void> {
 
     serverProcess.on('exit', (code) => {
       console.error('[server] exited with code:', code);
+      if (!isDev) reject(new Error('The local server stopped. Check whether port 3001 is in use.'));
     });
 
-    setTimeout(resolve, 5000);
+    if (isDev) setTimeout(resolve, 5000);
+    else setTimeout(() => reject(new Error('Local server startup timed out.')), 30000);
   });
 }
 
@@ -96,7 +98,7 @@ function createWindow() {
     mainWindow.loadURL('http://localhost:5173');
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    mainWindow.loadURL('http://localhost:3001');
+    mainWindow.loadURL('http://127.0.0.1:3001');
   }
 
   mainWindow.on('closed', () => {
@@ -291,7 +293,13 @@ function setupNativeAudioCallbacks() {
 }
 
 app.on('ready', async () => {
-  await startServer();
+  try {
+    await startServer();
+  } catch (error) {
+    dialog.showErrorBox('Stichomythia could not start', String(error));
+    app.quit();
+    return;
+  }
   createWindow();
   setupNativeAudioCallbacks();
 });
