@@ -1,15 +1,58 @@
 name: Sign MG Launcher draft
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft tag (vX.Y.Z)
+        required: true
+      sha256:
+        description: SHA-256 of the tested Stichomythia-Windows-x64.zip
+        required: true
 permissions:
   contents: write
 jobs:
   package:
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag }}
+      SHA: ${{ inputs.sha256 }}
     steps:
-      - uses: MalevolentGods/mg-catalog@080e1392b9f7cf107eb5203be0d018169b82f850
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          draft-only: "true"
-          signing-key: ${{ secrets.MG_GAME_SIGNING_KEY }}
-          token: ${{ github.token }}
+          repository: MalevolentGods/mg-catalog
+          ref: 080e1392b9f7cf107eb5203be0d018169b82f850
+          persist-credentials: false
+      - name: Test the pinned catalog tools
+        run: python3 -m unittest discover
+      - name: Check draft and portable Windows archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
+          file=Stichomythia-Windows-x64.zip
+          test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$file"
+          echo "$SHA  $file" | sha256sum -c -
+          python3 -m zipfile -e "$file" windows
+      - name: Package and sign Windows build
+        env:
+          MG_KEY: ${{ secrets.MG_GAME_SIGNING_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, tempfile
+          from pathlib import Path
+          from package import release
+          with tempfile.TemporaryDirectory() as tmp:
+              pem = Path(tmp)/'key'
+              pem.write_text(os.environ.pop('MG_KEY'))
+              release('stichomythia', os.environ['TAG'], None, Path('windows'), Path('out'), pem)
+          PY
+      - name: Attach signed files to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" out/*.zip out/mg-release.json
